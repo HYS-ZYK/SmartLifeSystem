@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SmartLife")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+42f26b83b7c461803b8952d3f5f5b28f8905dd47")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fe7560a37bf90266cfe5a8432c5cc4c31581c25a")]
 [assembly: System.Reflection.AssemblyProductAttribute("SmartLife")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SmartLife")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

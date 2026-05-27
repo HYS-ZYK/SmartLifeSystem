@@ -1,7 +1,23 @@
 using Microsoft.EntityFrameworkCore;
 using SmartLife.Properties;
 
-namespace SmartLife;
+
+namespace SmartLife.StudentProperties;
+
+
+#region [PO] Data_Entity_Model / Persistent_Object
+// Part of what follows is DataBase Entity Model
+public class StudentInformation
+{
+	public required string StudentIdentification { get; init; }
+	public string Name { get; set; } = string.Empty;
+	public string Class { get; set; } = string.Empty;
+	public int EnrollmentYear { get; set; }
+
+	public List<StudentScoreInformation> Scores { get; set; } = new();
+	public List<StudentActivityInformation> Activities { get; set; } = new();
+	public List<ClubMember> ClubMembers { get; set; } = new();
+}
 
 public class StudentScoreInformation
 {
@@ -11,17 +27,13 @@ public class StudentScoreInformation
 	
 	public string StudentIdentification { get; set; } = string.Empty;
 }
+// Here is the end of PO/Entity
+#endregion [PO] Data_Entity_Model / Persistent_Object
 
-public class StudentInformation
-{
-	public required string StudentIdentification { get; init; }
-	public string Name { get; set; } = string.Empty;
-	public string Class { get; set; } = string.Empty;
-	public int EnrollmentYear { get; set; }
 
-	public List<StudentScoreInformation> Scores { get; set; } = new();
-}
 
+#region [DTO] Data_Transfer_Objects
+// Part of what follows is Data Transformer Object
 public record StudentInformationDto
 {
 	public string StudentIdentification { get; init; } =  string.Empty;
@@ -43,6 +55,15 @@ public record StudentScoreDto
 	public decimal Score { get; init; }
 }
 
+// Only used for StudentDetailDto
+public record StudentClubDetailDto
+{
+	public int ClubId { get; init; }
+	public string ClubName { get; init; } = string.Empty;
+	public string Role { get; init; } = string.Empty;
+	public DateTime JoinDate { get; init; }
+}
+
 public record StudentDetailDto
 {
 	public string StudentIdentification { get; init; } = string.Empty;
@@ -50,7 +71,9 @@ public record StudentDetailDto
 	public string Class { get; init; } = string.Empty;
 	public int EnrollmentYear { get; init; }
 
-	public List<StudentScoreDto> Scores { get; init; } = new();
+	public List<StudentScoreDto> Scores { get; set; } = new();
+	public List<StudentActivityDto> Activities { get; set; } = new();
+	public List<StudentClubDetailDto> Clubs { get; init; } = new();
 }
 
 public record StudentStatsDto
@@ -61,12 +84,17 @@ public record StudentStatsDto
 	public int MaxScore { get; init; }	// 最高分
 	public int MinScore { get; init; }	// 最低分
 }
+// Here is the end of DTO
+#endregion [DTO] Data_Transfer_Objects
+
+
 
 public static class StudentInformationOperation
 {
 	public static void StudentInformationOperate(this IEndpointRouteBuilder app)
 	{
 		// [HttpGet]
+		// [List][Student]
 		// To get students' information
 		app.MapGet("/", async (AppDbContext db) =>
 		{
@@ -75,13 +103,13 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpGet]
+		// [~Without_Score][Student]
 		// Get a student's information by StudentId(StudentIdentification)
 		// Getting information has not Scores
 		app.MapGet("/{studentId}", async (AppDbContext db, string studentId) =>
 		{
 			var student = await db.StudentCollection
 				.FirstOrDefaultAsync(x => x.StudentIdentification == studentId);
-
 			if (student is null)
 			{
 				return Results.NotFound($"未找到学号为 {studentId} 的学生!");
@@ -99,6 +127,7 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpGet]
+		// [~Only_Score][Student]
 		// To get a student's Scores by StudentId
 		app.MapGet("/{studentId}/scores", async (AppDbContext db, string studentId) =>
 		{
@@ -109,21 +138,27 @@ public static class StudentInformationOperation
 				return Results.NotFound($"未找到学号为 {studentId} 的学生!");
 			}
 
-			var scores = await db.StudentCollection
+			var scores = await db.StudentScoreCollection
 				.Where(x => x.StudentIdentification == studentId)
-				.ToListAsync();
+				.Select(x => new StudentScoreDto
+				{
+					Subject = x.Subject,
+					Score = x.Score
+				}).ToListAsync();
 
 			return Results.Ok(scores);
 		});
 		
 		// [HttpGet]
-		// To get all of a student's information
+		// [~All_Information][Student]
+		// To get all of a student's information (with Scores and Activities)
 		app.MapGet("/{studentId}/detail", async (AppDbContext db, string studentId) =>
 		{
 			var student = await db.StudentCollection
 				.Include(x => x.Scores)
+				.Include(x => x.Activities)
+				.Include(x => x.ClubMembers)
 				.FirstOrDefaultAsync(x => x.StudentIdentification == studentId);
-
 			if (student is null)
 			{
 				return Results.NotFound($"未找到学号为 {studentId} 的学生!");
@@ -140,6 +175,25 @@ public static class StudentInformationOperation
 				{
 					Subject = s.Subject,
 					Score = s.Score
+				}).ToList(),
+				
+				Activities = student.Activities.Select(x => new StudentActivityDto
+				{
+					ActivityName = x.ActivityName,
+					Role = x.Role,
+					ActivityDate = x.ActivityDate
+				}).ToList(),
+				
+				Clubs = student.ClubMembers.Select(cm =>
+				{
+					var clubInfo = db.ClubCollection.FirstOrDefault(c => c.Id == cm.ClubId);
+					return new StudentClubDetailDto
+					{
+						ClubId = cm.ClubId,
+						ClubName = string.IsNullOrEmpty(clubInfo?.ClubName) ? "Unknown Club" : clubInfo.ClubName,
+						Role = cm.Role,
+						JoinDate = cm.JoinDate
+					};
 				}).ToList()
 			};
 			
@@ -147,6 +201,7 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpGet]
+		// [~Statistic][Student]
 		// To calculate score statistics for a certain student
 		app.MapGet("/{studentId}/stats", async (AppDbContext db, string studentId) =>
 		{
@@ -154,7 +209,6 @@ public static class StudentInformationOperation
 			var scores = await db.StudentScoreCollection
 				.Where(x => x.StudentIdentification == studentId)
 				.ToListAsync();
-
 			// 2. if the student have none exam then return 0 as default parameter  
 			if (scores.Count == 0)
 			{
@@ -175,6 +229,7 @@ public static class StudentInformationOperation
 		});
 
 		// [HttpPost]
+		// [~Add][Student]
 		// To Add a new student
 		app.MapPost("/", async (AppDbContext db, StudentInformationDto dto) =>
 		{
@@ -198,12 +253,12 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpPost]
+		// [~Add][Score]
 		// To add a score(of a class) for a student
 		app.MapPost("/{studentId}/scores", async (AppDbContext db, string studentId, StudentScoreDto dto) =>
 		{
 			var student = await db.StudentCollection
 				.FirstOrDefaultAsync(x => x.StudentIdentification == studentId);
-
 			if (student is null)
 			{
 				return Results.NotFound($"未找到学号为 {studentId} 的学生!");
@@ -223,6 +278,7 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpPatch]
+		// [~Change][Student]
 		// To change an information of a student
 		app.MapPatch("/{studentId}", async (AppDbContext db, String studentId, UpdateStudentDto dto) =>
 		{
@@ -261,12 +317,12 @@ public static class StudentInformationOperation
 		});
 		
 		// [HttpDelete]
+		// [~Delete][Student]
 		// To delete a student
 		app.MapDelete("/{studentId}", async (AppDbContext db, string studentId) =>
 		{
 			var student = await db.StudentCollection
 				.FirstOrDefaultAsync(x => x.StudentIdentification == studentId);
-
 			if (student is null)
 			{
 				return Results.NotFound($"未找到学号为 {studentId} 的学生!");
